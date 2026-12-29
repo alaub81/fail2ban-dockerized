@@ -1,30 +1,35 @@
 services:
   fail2ban:
-    image: ghcr.io/alaub81/fail2ban-dockerized:latest
+    build:
+      context: ./resources/fail2ban
+      dockerfile: Dockerfile
+    image: fail2ban-journald:latest
     network_mode: host
     cap_add:
       - NET_ADMIN
       - NET_RAW
-    restart: always
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - fail2ban.env
     volumes:
-      # Fail2ban-Config + State
+      # Operator configuration and persistent state
       - ./data/fail2ban/fail2ban.d/:/etc/fail2ban/fail2ban.d:ro
       - ./data/fail2ban/jail.d/:/etc/fail2ban/jail.d:ro
       - data_fail2ban:/var/lib/fail2ban
-      # Host-Journal (volatile + persistent) and machine-id
+      # Host journal (volatile + persistent) and machine ID
       - /run/log/journal:/run/log/journal:ro
       - /var/log/journal:/var/log/journal:ro
       - /etc/machine-id:/etc/machine-id:ro
     healthcheck:
-      test: ["CMD-SHELL", "/usr/local/bin/healthcheck.sh"]
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
       interval: 10s
-      timeout: 8s
+      timeout: 5s
       retries: 3
-      start_period: 15s
+      start_period: 30s
     logging:
-      # Fail2ban-Logs into Host-Journal
+      # Send container logs to the host journal
       driver: journald
       options:
         tag: "fail2ban-DC"

@@ -1,0 +1,8 @@
+# Optional override: docker compose -f compose.yml -f compose.smtp.yml up -d
+services:
+  fail2ban:
+    secrets:
+      - msmtp_password
+secrets:
+  msmtp_password:
+    file: ./secrets/msmtp_password

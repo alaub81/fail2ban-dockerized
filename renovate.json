@@ -2,23 +2,115 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended",
-    ":dependencyDashboard",
-    ":enableVulnerabilityAlerts",
-    "docker:enableMajor"
+    "docker:enableMajor",
+    ":dependencyDashboard"
   ],
   "timezone": "Europe/Berlin",
-  "schedule": ["before 06:00 on monday"],
-  "labels": ["dependencies"],
+  "schedule": [
+    "* 0-5 * * 1"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "automerge": false,
+  "vulnerabilityAlerts": {
+    "enabled": false
+  },
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/.lint-venv/**",
+    "**/.lint-tools/**",
+    ".local/**"
+  ],
   "packageRules": [
     {
-      "matchManagers": ["dockerfile", "github-actions"],
-      "automerge": true,
-      "automergeType": "pr",
-      "matchUpdateTypes": ["minor", "patch"]
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "GitHub Actions"
     },
     {
-      "matchDatasources": ["docker"],
-      "groupName": "base-images"
+      "matchManagers": [
+        "pip_requirements"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "groupName": "Python lint tools"
+    },
+    {
+      "matchDatasources": [
+        "docker"
+      ],
+      "groupName": null
+    },
+    {
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": null
+    },
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchPackageNames": [
+        "actions/checkout",
+        "actions/upload-artifact",
+        "actions/setup-python",
+        "docker/setup-buildx-action",
+        "docker/build-push-action",
+        "docker/login-action",
+        "docker/setup-qemu-action",
+        "github/codeql-action"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin"
+      ],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": false,
+      "rebaseWhen": "behind-base-branch"
     }
-  ]
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Update native linter release tags and SHA-256 checksums together",
+      "managerFilePatterns": [
+        "/^lint-tools\\.json$/"
+      ],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "\"repository\":\\s*\"(?<depName>[^\"]+)\"[\\s\\S]*?\"assets\":\\s*\\{[\\s\\S]*?\\n    \\}",
+        "\"version\":\\s*\"(?<currentValue>v\\d+\\.\\d+\\.\\d+)\",\\s*\"sha256\":\\s*\"(?<currentDigest>[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "github-release-attachments",
+      "versioningTemplate": "semver"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^test-images\\.json$/"
+      ],
+      "matchStrings": [
+        "\"(?<depName>ghcr.io/renovatebot/renovate|registry):(?<currentValue>[^@\"]+)@(?<currentDigest>sha256:[a-f0-9]{64})\""
+      ],
+      "datasourceTemplate": "docker"
+    }
+  ],
+  "minimumReleaseAge": "3 days",
+  "prConcurrentLimit": 3,
+  "rebaseWhen": "conflicted",
+  "ignoreUnstable": true
 }

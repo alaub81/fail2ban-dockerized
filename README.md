@@ -1,212 +1,239 @@
-# fail2ban-dockerized (Debian 13 / journald)
+# Fail2ban Dockerized
 
-Dockerized **Fail2ban** tuned for systemd **journald** on the host and **iptables (nf_tables)** banning. Also included email notifications via **msmtp**.
+Protect a Linux host's SSH service with Fail2ban running in Docker. The container
+reads the host's systemd journal and manages host firewall bans through
+iptables/nftables. Optional SMTP notifications use msmtp and file-based secrets.
 
-- **Debian slim** as base
-- Journald backend support (bind mounts), no host file logs required
-- iptables/nftables banning for host SSH (INPUT chain)
-- ENV-driven msmtp config (password via file/secret), logs to STDOUT
-- Works on amd64 and arm64
+## Features
 
-## Requirements
+- Debian 13 slim with Fail2ban and the systemd journal backend.
+- Host SSH protection, custom jails and an alternative file-log backend.
+- Persistent ban database and incremental ban times.
+- Ban-only operation without an SMTP dependency; optional ban emails with log excerpts.
+- Readiness checks for the daemon and enabled jails, independently of SMTP.
+- Linux `amd64` and `arm64` images, including 64-bit ARM servers and Raspberry Pis.
 
-- Host runs systemd **journald** and exposes it to the container (see volumes).
-- Docker with `--cap-add=NET_ADMIN` and `--network host` allowed (see compose).
-- SMTP relay (optional) if you want email notifications.
+## Requirements and compatibility
+
+Use a Linux host with Docker Engine, Docker Compose v2+, systemd journald and
+iptables/nftables support. The operator needs Docker access. Host journal paths
+and `/etc/machine-id` must be available to the container.
+
+Host networking and `NET_ADMIN`/`NET_RAW` let Fail2ban manage the host firewall.
+The container runs as root for firewall, journal and runtime configuration access;
+never add `privileged: true`. It keeps a writable root filesystem to render
+`/etc/fail2ban/jail.local`, `/etc/msmtprc` and runtime files. Further hardening
+requires testing those writable paths and your jail actions. See
+[architecture and security decisions](docs/development.md#platforms-and-runtime-permissions).
+
+Docker Desktop can build/test the Linux images in its VM; it does not protect a
+macOS or Windows host's SSH service. 32-bit ARM is not supported. SMTP is optional.
 
 ## Quick start
 
-1. **Docker Compose File**
+These instructions use an image published from this revision or a later release.
+Until such a release is published, use the local-build instructions below.
+For existing installations, first read the [migration guide](docs/migration.md).
 
-   - use one one of the docker-compose.yml files
-   - here is an example if you just like to pull the published images:
+Clone the repository and prepare **new installation** configuration. The directories
+supply read-only overrides; the named volume stores the persistent ban database.
+The env filename remains `fail2ban.env` for compatibility.
 
-   ```yml
-   services:
-     fail2ban:
-       image: ghcr.io/alaub81/fail2ban-dockerized:latest
-       network_mode: host
-       cap_add:
-         - NET_ADMIN
-         - NET_RAW
-       restart: always
-       env_file:
-         - fail2ban.env
-       volumes:
-         # Fail2ban-Config + State
-         - ./data/fail2ban/fail2ban.d/:/etc/fail2ban/fail2ban.d:ro
-         - ./data/fail2ban/jail.d/:/etc/fail2ban/jail.d:ro
-         - data_fail2ban:/var/lib/fail2ban
-         # Host-Journal (volatile + persistent) and machine-id
-         - /run/log/journal:/run/log/journal:ro
-         - /var/log/journal:/var/log/journal:ro
-         - /etc/machine-id:/etc/machine-id:ro
-       logging:
-         # Fail2ban-Logs into Host-Journal
-         driver: journald
-         options:
-           tag: "fail2ban-DC"
+```bash
+git clone https://github.com/alaub81/fail2ban-dockerized.git
+cd fail2ban-dockerized
+mkdir -p data/fail2ban/fail2ban.d data/fail2ban/jail.d
+cp fail2ban.env.example fail2ban.env
+chmod 600 fail2ban.env
+cp data/fail2ban/jail.d/10-sshd.local.example data/fail2ban/jail.d/10-sshd.local
+```
 
-   volumes:
-     data_fail2ban:
+Edit `10-sshd.local` before starting: set `port` to the host SSH port (for example
+`2222`) and add trusted management addresses with `ignoreip` if needed. The
+example enables aggressive SSH matching with three retries. Review the optional
+`00-defaults.local.example` before copying it to `00-defaults.local`; it is not
+automatically enabled. IPv6 follows the upstream `auto` default.
 
-   ```
+The env example enables no mail and requires the `sshd` jail for readiness.
+Start and verify the service:
 
-2. **Configure environment**
-   Create a local env file and adjust values:
+```bash
+docker compose -f compose.yml pull
+docker compose -f compose.yml up -d
+docker compose -f compose.yml ps
+docker compose -f compose.yml logs --tail=100 fail2ban
+docker compose -f compose.yml exec fail2ban fail2ban-client ping
+docker compose -f compose.yml exec fail2ban fail2ban-client status sshd
+```
 
-   ```bash
-   cp fail2ban.env.example fail2ban.env
-   # edit fail2ban.env (SMTP host/user, recipient, etc.)
-   ```
+Expect `Server replied: pong`, a running `sshd` jail and `healthy` in Compose
+status after startup. Zero enabled jails is unhealthy. Verify your distribution's
+journal matches the SSH filter; [troubleshooting](docs/operation.md#troubleshooting)
+explains how to inspect journal access and firewall actions.
 
-3. **Enable SSH protection**
-   Create your SSH jail from the example:
+## Build and run locally
 
-   ```bash
-   mkdir -p data/fail2ban/jail.d
-   cp data/fail2ban/jail.d/10-sshd.local.example data/fail2ban/jail.d/10-sshd.local
-   ```
+From the checkout, prepare the same env and jail files as in Quick start. The
+standalone development Compose file has the same runtime configuration and uses
+`resources/fail2ban/` as its build context:
 
-   Recommended configuration:
+```bash
+docker compose -f compose.dev.yml build --pull
+docker compose -f compose.dev.yml up -d
+docker compose -f compose.dev.yml ps
+docker compose -f compose.dev.yml exec fail2ban fail2ban-client ping
+docker compose -f compose.dev.yml exec fail2ban fail2ban-client status sshd
+```
 
-   ```ini
-   [sshd]
-   enabled   = true
-   mode      = aggressive
-   port      = ssh
-   maxretry  = 3
-   ```
+Expect the same health and jail results. To build without Compose:
 
-   Adjust ports if you use non‑standard SSH ports (e.g., `2222`).
+```bash
+docker build --pull -t fail2ban-journald:latest resources/fail2ban
+```
 
-4. **Start with Docker Compose**
+Use the development Compose file to run that tag with the required mounts and
+capabilities. Keep the same Compose project name when switching build/run paths
+so the existing `data_fail2ban` volume is reused.
 
-   ```bash
-   # pull a published image:
-   docker compose -f docker-compose.yml up -d
-   # or build locally:
-   docker compose -f docker-compose.dev.yml up -d
-   ```
+## Key features and advanced use
 
-5. **Verify**
+### Optional SMTP notifications
 
-   ```bash
-   docker logs -f <container>
-   docker exec -it <container> fail2ban-client status
-   docker exec -it <container> fail2ban-client status sshd
-   ```
-
-## Configuration layout
-
-- **Global fail2ban overrides**: put `.local` files into
-  `data/fail2ban/fail2ban.d/` → mounted read-only to `/etc/fail2ban/fail2ban.d`
-- **Jails**: put `.local` files into
-  `data/fail2ban/jail.d/` → mounted read-only to `/etc/fail2ban/jail.d`
-
-Typical files:
-
-- `data/fail2ban/jail.d/10-sshd.local` – enable/adjust SSH jail (`enabled = true`, `port`, `backend = systemd`, etc.)
-- `data/fail2ban/jail.d/99-custom.local` – your custom jails/filters
-- `data/fail2ban/fail2ban.d/00-logging.local` – override global loglevel/target if needed
-
-### Journald vs file backend
-
-- Using host **journald** is the standard backend of the image
-
-  ```ini
-  backend = systemd
-  ```
-
-- Using file logs instead: provide `logpath` and mount the log file into the container.
-
-## Configuration
-
-Set in `fail2ban.env` (see `fail2ban.env.example`):
+Mail is disabled by default. To enable it, edit `fail2ban.env`:
 
 ```dotenv
-F2B_WAIT_BEFORE_START=15
-F2B_DESTEMAIL=alerts@yourdomain.tld
-MSMTP_HOST=mx.yourdomain.tld
+F2B_MAIL_ENABLED=on
+F2B_DESTEMAIL=alerts@example.com
+MSMTP_HOST=smtp.example.com
 MSMTP_PORT=587
-MSMTP_MAILDOMAIN=yourdomain.tld
-MSMTP_FROM=fail2ban@yourdomain.tld
-MSMTP_USER=fail2ban@yourdomain.tld
-MSMTP_PASSWORD=CHANGE_ME
+MSMTP_MAILDOMAIN=example.com
+MSMTP_FROM=fail2ban@example.com
+MSMTP_USER=fail2ban@example.com
+MSMTP_AUTH=on
 MSMTP_TLS=on
 MSMTP_STARTTLS=on
-
+MSMTP_PASSWORD_FILE=/run/secrets/msmtp_password
 ```
 
-At container start, the entrypoint renders:
+These domains are placeholders. Obtain **one relay password** from your SMTP
+provider and store it in `secrets/msmtp_password`, owned by your deployment user
+and readable by container root. Avoid putting it in shell history:
 
-- `/etc/msmtprc` with your SMTP settings (logging to STDOUT by default),
-- `/etc/msmtp-aliases` mapping both `root` and `default` to `F2B_DESTEMAIL`.
+```bash
+mkdir -p secrets
+chmod 700 secrets
+(umask 077; cat > secrets/msmtp_password)
+# Enter the relay password, then a newline and Ctrl-D.
+chmod 600 secrets/msmtp_password
+docker compose -f compose.yml -f compose.smtp.yml up -d --force-recreate
+docker compose -f compose.yml -f compose.smtp.yml exec fail2ban msmtp --serverinfo
+docker compose -f compose.yml -f compose.smtp.yml exec fail2ban sh -c 'printf "Subject: Fail2ban test\n\nRelay test\n" | sendmail root'
+```
 
-Fail2ban’s default mail action is `%(action_mwl)s` (mail with log excerpt).
-You can change the action in a `.local` file under `data/fail2ban/jail.d/`.
+Check delivery at the configured recipient; relay information alone does not
+prove mail delivery. Port 587 uses STARTTLS. For implicit TLS on port 465 set
+`MSMTP_STARTTLS=off` and keep `MSMTP_TLS=on`. A plain env password is a supported
+fallback, but configuring both password sources is rejected. Missing, empty or
+multiline secret files fail startup without logging their contents. A single
+terminal newline is accepted. Mail failure does not mark a working firewall
+unhealthy. The managed default action becomes `action_mwl`; jail-specific
+`action` overrides still take precedence.
 
-## Compose files
+To disable mail, set `F2B_MAIL_ENABLED=off`, clear `MSMTP_HOST` and recreate the
+service without the SMTP override. Remove custom mail actions if you added them.
+For local builds combine `compose.dev.yml` with `compose.smtp.yml` instead.
 
-- `docker-compose.yml` — pulls **ghcr.io/alaub81/fail2ban-dockerized:latest**
-- `docker-compose.dev.yml` — builds locally from `resources/fail2ban/Dockerfile`
+### File-log backend and custom jails
 
-Both use:
+Put custom filters on a read-only mount to `/etc/fail2ban/filter.d/<name>.conf`.
+Put jail settings in `data/fail2ban/jail.d/*.local`. For example, to protect SSH
+from an existing log file, use this jail override:
+
+```ini
+[sshd]
+enabled = true
+backend = polling
+logpath = /var/log/host-auth.log
+port = ssh
+```
+
+Create a `compose.logs.yml` override using your host's actual log path:
 
 ```yaml
-network_mode: host
-cap_add:
-  - NET_ADMIN
-  - NET_RAW
-volumes:
-  - ./data/fail2ban/fail2ban.d/:/etc/fail2ban/fail2ban.d:ro
-  - ./data/fail2ban/jail.d/:/etc/fail2ban/jail.d:ro
-  - data_fail2ban:/var/lib/fail2ban
-  - /run/log/journal:/run/log/journal:ro
-  - /var/log/journal:/var/log/journal:ro
-  - /etc/machine-id:/etc/machine-id:ro
-logging:
-  driver: journald
-  options: { tag: "fail2ban-DC" }
+services:
+  fail2ban:
+    volumes:
+      - /var/log/auth.log:/var/log/host-auth.log:ro
 ```
 
-## Local test tips
+The host file must exist. On distributions using `/var/log/secure`, adapt the
+source path. Start with `docker compose -f compose.yml -f compose.logs.yml up -d`
+and verify `fail2ban-client status sshd` and the logs. Account for log rotation;
+a read-only directory mount may suit rotated files better than a single-file
+mount. Docker-forwarded traffic may require a separate `DOCKER-USER` jail action;
+the default SSH jail targets the host `INPUT` chain.
 
-- Force a ban manually:
+### Manual ban and unban
 
-  ```bash
-  docker exec -it <container> fail2ban-client set sshd banip 203.0.113.77
-  docker exec -it <container> iptables -L f2b-sshd -n --line-numbers
-  ```
+The documentation-only address below is safe for a controlled rule check:
 
-- Unban:
+```bash
+docker compose -f compose.yml exec fail2ban fail2ban-client set sshd banip 203.0.113.77
+docker compose -f compose.yml exec fail2ban iptables -L f2b-sshd -n --line-numbers
+docker compose -f compose.yml exec fail2ban fail2ban-client set sshd unbanip 203.0.113.77
+```
 
-  ```bash
-  docker exec -it <container> fail2ban-client set sshd unbanip 203.0.113.77
-  ```
+Expect the address in the chain after banning and absent after unbanning. Never
+test with your current management address.
 
-## CI/CD
+## Configuration and operation
 
-- **CI**: lint (actionlint, yamllint, hadolint, shellcheck), build, **Trivy FS + Image**, and an **E2E ban test** that injects a fake sshd log entry and asserts an iptables rule.
-- **Release**: Tag with `vX.Y.Z` to build multi‑arch and push to GHCR with SemVer tags and `latest`.
+- `fail2ban.env`: startup delay, required jails, optional SMTP and timezone.
+- `data/fail2ban/fail2ban.d/*.local`: global log level/target overrides.
+- `data/fail2ban/jail.d/*.local`: operator-owned jails and higher-priority defaults.
+- `data_fail2ban`: persistent database at `/var/lib/fail2ban`.
+- Host journal/machine ID mounts: read-only; container logs use the host journald
+  logging driver with tag `fail2ban-DC`.
 
-## Security notes
+Stop with `docker compose -f compose.yml down`; leave off `-v` to retain state.
+For updates, back up configuration and the stopped database volume, then pull
+and recreate. Existing env/jail files must be kept rather than recopied from
+examples. Published image version tags omit `v`, for example `:1.0.3`.
 
-- Never commit real secrets. Prefer `MSMTP_PASSWORD_FILE` (Docker secret or mounted file).
-- Consider `allowipv6 = auto` so IPv6 bans are enforced (via `ip6tables`) when IPv6 is enabled on the host.
+See the [configuration reference, update and backup/restore guide](docs/operation.md),
+[migration notes](docs/migration.md) and [release process](docs/development.md#releases).
 
-## License & Security
+## Development and checks
 
-- License: MIT (see `LICENSE`)
-- Security Policy: see `SECURITY.md` (how to report vulnerabilities)
+Use Python 3.10+ and Docker Compose. The first run downloads pinned tools into
+ignored repository-local environments; subsequent offline tests use synthetic
+data and never contact SMTP or change the host firewall.
 
----
+```bash
+./tests/linter-check.sh
+./tests/test-check.sh
+./tests/dependency-check.sh
+./tools/secret-check.sh --full
+# Linux container checks use their own network namespace, never host networking:
+python3 tests/container_check.py fail2ban-journald:latest --platform linux/arm64
+```
 
-## Changelog
+Choose the platform matching the locally built image. CI checks both promised
+architectures. See [development, scan policy and release validation](docs/development.md).
 
-See Git commit history and release notes.
+## Help and security
 
-Image build inputs live in `resources/fail2ban/`, including the Dockerfile and
-its `.dockerignore`. Compose, runtime configuration and repository tooling remain
-outside the image context.
-Release rebuilds also support the previous layout when building historical tags.
+Include the image version/digest, architecture, Docker/Compose versions, jail
+configuration and anonymized logs when opening an issue. Omit credentials,
+private journal contents and real IP addresses. See [troubleshooting](docs/operation.md#troubleshooting)
+and [SECURITY.md](SECURITY.md) for private vulnerability reporting.
+
+## Support this project
+
+If this project helps you, you can [buy me a coffee](https://www.buymeacoffee.com/alaub81).
+
+## License and credits
+
+[MIT License](LICENSE). Built on Debian, Fail2ban, systemd, netfilter and msmtp;
+this independent container packaging is not an official release of those projects.
+See Git history and GitHub Releases for changes.

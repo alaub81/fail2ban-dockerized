@@ -1,81 +1,51 @@
-# Security Policy
+# Security policy
 
-Thank you for helping keep **fail2ban-dockerized** secure! This document explains which versions are supported and how to report vulnerabilities responsibly.
+## Supported versions
 
-## Supported Versions
+`main` is the active development branch. The newest stable container release
+receives scheduled package refreshes, subject to successful exact-commit CI and
+security gates. Older releases are best effort and may lack the CI evidence
+required for a refresh. Image version tags omit `v` (for example `:1.0.3`);
+Git release tags include it. Pin manifest digests for immutable deployments.
 
-| Component / Image Tag | Support Status | Notes |
-|---|---|---|
-| `main` branch | ✅ Supported | Active development; receives security fixes and dependency updates. |
-| Versioned container tags (e.g., `ghcr.io/alaub81/fail2ban-dockerized:v1.2.3`) | ✅ Supported | Updated for critical security issues when feasible. |
-| Snapshot tags (e.g., `:main`, `:sha-<commit>`) | ⚠️ Best effort | If published, treated as pre-release builds. |
-| Deprecated/archived tags | ⚠️ Best effort | No guarantees for timely patches. |
+## Report a vulnerability
 
-> We keep base images and dependencies up to date using **GitHub Actions**, **Dependabot/Renovate**, and **Trivy** scans (filesystem & container image). Linting includes **actionlint**, **yamllint**, **hadolint**, and **shellcheck**.
+Use a [private GitHub security advisory](https://github.com/alaub81/fail2ban-dockerized/security/advisories/new).
+If private reporting is unavailable, contact the maintainer privately through the
+contact information on their GitHub profile. Do not put credentials or
+unpublished vulnerability details in public issues.
 
-## How to Report a Vulnerability
+Include the affected commit/tag/digest, architecture, description and impact,
+reproduction steps, anonymized configuration/logs and any proposed mitigation.
+Disclosure and response timing depend on maintainer availability and upstream
+fixes; coordinate privately before publishing details.
 
-**Preferred:** Open a private *GitHub Security Advisory* for this repository:
-**Security → Advisories → Report a vulnerability**
-Direct link: [https://github.com/alaub81/fail2ban-dockerized/security/advisories/new](https://github.com/alaub81/fail2ban-dockerized/security/advisories/new)
+## Runtime and credentials
 
-Please include:
+Host networking and `NET_ADMIN`/`NET_RAW` deliberately permit host firewall
+management. Run only trusted images and jail actions. Root and a writable root
+filesystem are documented exceptions for journal/firewall access, managed config
+and runtime files. Operator config, machine ID and journal mounts are read-only;
+state persists at `/var/lib/fail2ban`. No privileged mode is needed.
 
-- Affected component/file and **commit or tag** (SHA or release),
-- Clear **description** and **impact**,
-- **Steps to reproduce** / Proof of Concept,
-- Relevant **logs**/screenshots (scrub secrets),
-- Any **mitigations** or proposed fixes you may have.
+Prefer `MSMTP_PASSWORD_FILE` over an environment password. Use only one password
+source and protect the host secret file, local env and backups. Never share
+unredacted configuration, SMTP protocol debugging or host journal contents.
 
-If you cannot use GitHub advisories, you may open a private issue or contact the maintainer via GitHub.
+## Checks and reporting policy
 
-### Our Response SLAs
+Local and CI checks cover shell/Docker/YAML/JSON/Python/workflow validation,
+documentation and offline behavior. Container tests use disposable network
+namespaces. Gitleaks scans changed commits in CI and full history monthly.
+Weekly security scans inspect published amd64/arm64 images. Package refreshes
+reexecute package installation rather than relying solely on a base-image pull.
 
-- **Acknowledgement:** within **48 hours** (business days).
-- **Triage & severity assignment:** within **5 business days**.
-- **Fix or mitigation:** targeted within **30 days** for High/Critical; best effort for Medium/Low. Timelines may vary based on complexity and upstream dependencies.
+Trivy retains complete JSON/SARIF, reports all HIGH findings as advisory and
+blocks fixable CRITICAL findings. Technical scan errors block. Reviewed scoped
+exceptions require a reason, owner and expiry, affect only the gate and remain
+visible in full reports. Reports are kept for seven days, including after a gate
+failure. Upstream findings are tracked separately from changes to the gate policy.
 
-We will coordinate a disclosure timeline with you and publish a security advisory once a fix or mitigation is available.
-
-## Coordinated Disclosure
-
-- Please **do not disclose** details publicly until a fix/mitigation is available and we have published an advisory.
-- With your permission, we are happy to credit you in the release notes or advisory.
-
-## Scope
-
-### In scope
-
-- This repository: `resources/fail2ban/Dockerfile`, `docker-compose*.yml`, entrypoint scripts, example configuration under `data/fail2ban/`, CI workflows, and the published container images `ghcr.io/alaub81/fail2ban-dockerized:*`.
-- Secrets handling (`.env` vs `.env.example`, Docker secrets), configuration rendering (msmtp, jail/fail2ban overrides), journald mounts, and iptables/nftables interactions initiated by the container.
-
-### Out of scope
-
-(Report upstream and/or submit as informative only.)
-
-- Vulnerabilities in **upstream** software (e.g., `fail2ban`, `debian` base images, `msmtp`, `iptables`/`nftables`, Docker engine).
-- Theoretical issues without a realistic exploit path in this project’s context.
-- Operational concerns such as denial-of-service from extreme connection attempts or log volume (rate limiting/monitoring is a deployment matter).
-
-## Additional Security Practices
-
-- **Supply chain:** Image builds run in GitHub Actions with multi-stage checks (lint, build, Trivy FS & image scans). Releases are tagged and pushed to GHCR.
-- **Least privilege:** The container requires `CAP_NET_ADMIN`/`CAP_NET_RAW` and `host` networking to manage bans; avoid additional capabilities or privileged mode.
-- **Secrets:** Prefer file-based secrets (e.g., `MSMTP_PASSWORD_FILE` via Docker Secret). Do **not** commit real secrets—use `.env.example` as a template only.
-- **Logging:** msmtp can log to STDOUT; verify that logs do not contain sensitive data before sharing.
-
-## Safe Harbor
-
-We support **good‑faith security research** in your own test environment:
-
-- No access to third‑party data, no social engineering, no physical access.
-- Do not intentionally disrupt production systems.
-- Follow applicable laws. Report findings privately (see above).
-
-## Cryptography / PGP (optional)
-
-If you prefer encrypted communication, we can provide a PGP key upon request. Please mention this in your report.
-
----
-
-**Thank you!** Security is a continuous effort—your responsible disclosure helps keep this project safe for everyone.
+See [development and release controls](docs/development.md) and
+[migration instructions](docs/migration.md). An old-tag rebuild does not acquire
+new runtime source changes.

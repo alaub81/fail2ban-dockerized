@@ -1,29 +1,20 @@
 #!/bin/sh
 set -eu
-
-# 1) Fail2ban accessible?
 if ! fail2ban-client ping >/dev/null 2>&1; then
   echo "healthcheck: fail2ban ping failed"
   exit 1
 fi
-
-# 2) At least one jail?
-if ! fail2ban-client status 2>/dev/null | grep -q "Jail list:"; then
-  echo "healthcheck: no jail list found"
+status=$(fail2ban-client status)
+count=$(printf '%s\n' "$status" | sed -n 's/.*Number of jail:[[:space:]]*\([0-9][0-9]*\).*/\1/p')
+if [ -z "$count" ] || [ "$count" -eq 0 ]; then
+  echo "healthcheck: no enabled jails"
   exit 1
 fi
-
-# 3) SMTP accessible? (only check if host/port are set)
-if [ -n "${MSMTP_HOST:-}" ] && [ -n "${MSMTP_PORT:-}" ]; then
-  # Build arguments cleanly with 'set --' (avoids SC2086)
-  set -- --serverinfo --host="${MSMTP_HOST}" --port="${MSMTP_PORT}" --timeout=5
-  [ "${MSMTP_TLS:-on}" = "on" ] && set -- "$@" --tls
-  [ "${MSMTP_STARTTLS:-on}" = "on" ] && set -- "$@" --tls-starttls
-
-  if ! msmtp "$@" >/dev/null 2>&1; then
-    echo "healthcheck: smtp server not reachable: ${MSMTP_HOST}:${MSMTP_PORT}"
+# SMTP availability is deliberately separate from firewall readiness.
+for jail in ${F2B_REQUIRED_JAILS:-}; do
+  if ! fail2ban-client status "$jail" >/dev/null 2>&1; then
+    echo "healthcheck: required jail unavailable: $jail"
     exit 1
   fi
-fi
-
-echo "healthy"
+done
+echo healthy
