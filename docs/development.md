@@ -129,6 +129,10 @@ operation and build guides are included only when present at that tag.
 
 Renovate owns regular updates: Monday before 06:00 Europe/Berlin, three-day
 release age, at most three PRs, no unstable versions and manual major updates.
+GitHub Ubuntu runners are restricted to the reviewed `24.04` series; Ubuntu 26
+runner updates require a deliberate compatibility review, matching the other
+repositories. This rule only matches `github-runners` and does not constrain
+Ubuntu application/base images.
 Only an explicit GitHub Actions allowlist permits minor/patch/pin/digest automerge
 after successful tests; platform automerge is disabled so Renovate evaluates CI.
 Dependabot version PR limits are zero; its security updates and alerts remain

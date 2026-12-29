@@ -1,8 +1,9 @@
 # Migration validation
 
-Validated locally on 2026-12-29 against the migrated working tree, starting from
-`87ea19b`. No Git commit, tag, remote workflow run or GHCR/GitHub Release was
-created by this work. The initial [audit](standard-v1-audit.md) is a historical
+Local validation was completed on 2026-12-29 against the migrated working tree,
+starting from `87ea19b`, before publication. The migration was subsequently
+committed and pushed as `a9fc2402cb511fa5b844e233c4c34641c187e897`. No release tag or
+GHCR/GitHub Release was created. The initial [audit](standard-v1-audit.md) is a historical
 snapshot; the implemented behavior is documented in [development](development.md)
 and [migration](migration.md).
 
@@ -61,14 +62,40 @@ Machine-readable local evidence is in ignored `reports/local-publication/`
 (complete JSON, SARIF, checked identities and publication receipt), with local
 logs under `reports/`. The Trivy cache and tool environments are ignored too.
 
+## GitHub verification after publication
+
+| Check | Result |
+| --- | --- |
+| [Full migration CI](https://github.com/alaub81/fail2ban-dockerized/actions/runs/52566616933) | All jobs passed: planner, lint, dependency validation, secrets, 63 offline tests, native amd64/arm64 builds and functional scans, and `CI required` |
+| [Manual Security run](https://github.com/alaub81/fail2ban-dockerized/actions/runs/52567007524) | Full-history secret scan and published-image scans on both platforms passed |
+| Scan evidence | Both CI and both Security artifacts exist with seven-day retention; all SARIF uploads completed successfully; no masked upload errors found |
+| Dependabot Alerts | Was disabled; enabled and verified by API |
+| Dependabot Security Updates | Was disabled; enabled and verified, not paused |
+| Private vulnerability reporting | Was disabled; enabled and verified to match SECURITY.md |
+| Secret scanning / push protection | Already enabled; preserved |
+| Actions permissions | Enabled, all actions permitted; default token is read-only and PR review approval by Actions is disabled |
+| Renovate access | Effective repository access confirmed by the bot updating [Dependency Dashboard #13](https://github.com/alaub81/fail2ban-dockerized/issues/13) after the migration, including the new tools and test-image dependencies |
+| Renovate Ubuntu runners | Restricted to reviewed `24.04`, matching the owner's other repositories; real Renovate matching accepts 24.04, rejects 26/26.04, and leaves Ubuntu Docker images unaffected |
+| Sponsor configuration | GitHub GraphQL resolves `BUY_ME_A_COFFEE` to the owner's configured funding URL |
+| Merge settings | Merge, squash and rebase enabled; GitHub auto-merge remains disabled, consistent with Renovate's selected normal-PR merge path |
+| Public GHCR access | Current `latest` manifest is readable and contains both linux/amd64 and linux/arm64 |
+| Branch protection / mandatory PR/check settings | Left unchanged; deferred by the owner's standard |
+
+The published `latest` image is still the older release: its Security scans report
+102 HIGH findings per architecture, compared with 96 in the newly built migration
+images. The new policy correctly keeps those findings advisory. No migration
+image has been released implicitly by a push to main.
+
 ## Remaining environment checks
 
-The new workflows still need their first actual GitHub run after these changes
-are committed and pushed. GitHub token/package permissions, Renovate app access,
-Dependabot alerts/security updates and Sponsor visibility require confirmation
-in the connected repository; local success does not establish those settings.
-The GitHub CLI is not installed locally. Branch protection and mandatory PR/check
-settings remain deferred, as required by the owner's standard.
+The release workflow still needs a deliberately requested version tag or refresh
+to prove GHCR writes and GitHub Release creation on GitHub. Those production
+writes were not triggered just to test permissions. Package administration API
+access needs `read:packages`, absent from the existing local Git credential; the
+public pull and scan path is verified. Exact installed-app selection settings
+could not be read with this credential, although Renovate's effective repository
+access is demonstrated by fresh bot activity. The in-app browser has no signed-in
+GitHub session. No additional credential scopes were requested or granted.
 
 Host journald matching, your actual SSH unit/port and IPv6 firewall behavior need
 verification on the deployment host. These tests deliberately use a disposable
