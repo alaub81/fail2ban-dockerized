@@ -94,7 +94,9 @@ Every Tuesday at 01:00 UTC, refresh only the numerically newest stable release.
 An empty stable-tag set builds nothing. Manual `release_tag` selects a particular
 stable tag; without it `num_tags` refreshes 1..20 recent stable versions.
 Scheduled selection ignores manual counts. Refresh reexecutes `os-packages`;
-historical Dockerfiles without that stage use a full no-cache build. Context
+that stage upgrades existing Debian packages before installing the application
+dependencies, so fixes do not depend solely on a refreshed base-image digest.
+Historical Dockerfiles without that stage use a full no-cache build. Context
 fallback recognizes `Dockerfile-fail2ban` at the selected source checkout.
 OCI revision metadata uses the built commit, not the workflow commit.
 

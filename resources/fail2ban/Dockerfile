@@ -1,6 +1,7 @@
 FROM debian:trixie-slim AS os-packages
 
 RUN apt-get update && \
+  DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && \
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
   fail2ban python3-systemd iptables whois ca-certificates \
   msmtp-mta mailutils tzdata && \
