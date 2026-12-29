@@ -30,8 +30,8 @@ Choose the image's platform. This isolated test creates temporary containers and
 state volumes, checks daemon config/health, triggers an SSH-log ban, verifies
 iptables, restarts to verify persistent restoration, unbans and removes its own
 resources. It uses `--network none`; the host firewall and real accounts are not
-used. CI uses native Linux runners for amd64/arm64. Release uses amd64 plus QEMU
-for arm64. Neither emulated tests nor a Docker Desktop VM prove host journald
+used. CI and release both use native Linux runners for amd64/arm64. Firewall
+checks require native netlink support; QEMU user-mode is not a substitute. Neither emulated tests nor a Docker Desktop VM prove host journald
 integration on a deployed Linux server; validate that on your target host.
 
 ## Change planning and CI required
@@ -75,10 +75,11 @@ Older tags lacking successful CI are blocked; there is no automatic exemption.
 Tag pushes build changed inputs, or reuse an unchanged previous reachable
 release by immutable digest. Missing source images cause a build; authentication
 or registry errors fail. Both platform images are tested and rescanned using the
-current DB, including reused images. A receipt binds the release plan to both
-checked image IDs. Publication validates those identities again, pushes only
-checked images to run-specific staging tags, verifies their registry manifests,
-then assembles the complete index and advances eligible release aliases.
+current DB, including reused images. Each native worker binds its scan receipt to the exact checked image and pushes
+only that platform to a run/attempt/version-specific staging tag. The publication
+job requires both native receipts, verifies the immutable remote identities,
+then assembles the complete index and advances eligible release aliases. Missing,
+duplicate, mismatched or failed platform evidence blocks all release aliases.
 Containerd index IDs are used to execute locally; selected platform manifests
 are checked and pushed with an explicit platform, preserving their digest. There
 is no second build after testing. The normal Docker load/push path preserves the

@@ -12,7 +12,7 @@ import uuid
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-from release_image import local_tag, publish, run, scan  # noqa: E402
+from release_image import local_tag, publish_staged, run, scan, stage  # noqa: E402
 
 
 def check(amd64, arm64, port):
@@ -46,12 +46,16 @@ def check(amd64, arm64, port):
             run("docker", "tag", image, local_tag(entry, arch))
         time.sleep(1)
         reports = Path(os.environ.get("PUBLICATION_REPORTS", "reports/local-publication")).resolve()
-        scan(entry, reports, execute)
-        publish(entry, reports, execute)
+        platforms = reports / "native"
+        for arch in ("amd64", "arm64"):
+            native = platforms / arch
+            scan(entry, native, execute, arches=(arch,))
+            stage(entry, native, execute, arches=(arch,))
+        publish_staged(entry, reports, platforms, execute)
         receipt = json.loads((reports / "published.json").read_text())
         print(f"Local publication passed: {entry['repository']}@{receipt['digest']}")
     finally:
-        subprocess.run(["docker", "rm", "-f", name], capture_output=True, check=False)
+        subprocess.run(["docker", "rm", "-fv", name], capture_output=True, check=False)
         for arch in ("amd64", "arm64"):
             subprocess.run(
                 ["docker", "image", "rm", local_tag(entry, arch)], capture_output=True, check=False

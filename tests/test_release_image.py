@@ -8,7 +8,16 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from release_image import ARCHES, local_tag, publish, scan, publication_aliases
+from release_image import (
+    ARCHES,
+    local_tag,
+    publish,
+    scan,
+    stage,
+    publish_staged,
+    publication_aliases,
+    staging_name,
+)
 
 
 class ReleaseImageTests(unittest.TestCase):
@@ -128,6 +137,96 @@ class ReleaseImageTests(unittest.TestCase):
         self.assertEqual(publication_aliases(self.entry, execute), ["1.0.0"])
         with self.assertRaisesRegex(ValueError, "changed or disappeared"):
             publication_aliases(self.entry, lambda *args: f"{'b' * 40}\trefs/tags/v1.0.0")
+
+    def native_receipts(self):
+        platforms = self.reports / "platforms"
+        for arch in ARCHES:
+            directory = platforms / arch
+            scan(self.entry, directory, self.execute, arches=(arch,))
+            with patch.dict(os.environ, GITHUB_RUN_ID="123"):
+                stage(self.entry, directory, self.execute, arches=(arch,))
+            for suffix in ("json", "sarif", "gate.json"):
+                (directory / f"fail2ban-dockerized-{arch}.{suffix}").write_text("{}")
+        return platforms
+
+    def test_native_stage_never_moves_stable_aliases(self):
+        scan(self.entry, self.reports, self.execute, arches=("arm64",))
+        with patch.dict(os.environ, GITHUB_RUN_ID="123"):
+            staged = stage(self.entry, self.reports, self.execute, arches=("arm64",))
+        self.assertEqual(set(staged), {"arm64"})
+        self.assertEqual(len([cmd for cmd in self.commands if cmd[0] == "bash"]), 1)
+        self.assertFalse(
+            any(cmd[:4] == ("docker", "buildx", "imagetools", "create") for cmd in self.commands)
+        )
+        self.assertFalse(
+            any("ghcr.io/example/fail2ban-dockerized:latest" in cmd for cmd in self.commands)
+        )
+
+    def test_native_aggregate_publishes_only_complete_checked_platforms(self):
+        platforms = self.native_receipts()
+        self.commands.clear()
+        with patch.dict(os.environ, GITHUB_RUN_ID="123"):
+            publish_staged(self.entry, self.reports / "combined", platforms, self.execute)
+        self.assertFalse(
+            any(cmd[:2] in (("docker", "run"), ("docker", "push")) for cmd in self.commands)
+        )
+        combined = json.loads((self.reports / "combined/checked-images.json").read_text())
+        self.assertEqual(set(combined["images"]), set(ARCHES))
+        self.assertTrue((self.reports / "combined/published.json").is_file())
+        for arch in ARCHES:
+            self.assertTrue((self.reports / f"combined/fail2ban-dockerized-{arch}.sarif").is_file())
+
+    def test_native_missing_duplicate_wrong_receipt_and_reports_block_aliases(self):
+        import shutil
+
+        for problem in (
+            "missing",
+            "duplicate",
+            "wrong-plan",
+            "wrong-identity",
+            "missing-sarif",
+            "remote-mismatch",
+        ):
+            with self.subTest(problem=problem):
+                shutil.rmtree(self.reports / "platforms", ignore_errors=True)
+                self.bad_registry = False
+                platforms = self.native_receipts()
+                path = platforms / "arm64/staged-images.json"
+                data = json.loads(path.read_text())
+                if problem == "missing":
+                    path.unlink()
+                elif problem == "duplicate":
+                    shutil.rmtree(platforms / "arm64")
+                    shutil.copytree(platforms / "amd64", platforms / "arm64")
+                elif problem == "wrong-plan":
+                    data["entry"]["sha"] = "f" * 40
+                    path.write_text(json.dumps(data))
+                elif problem == "wrong-identity":
+                    data["images"]["arm64"]["checked"]["id"] = "sha256:" + "f" * 64
+                    path.write_text(json.dumps(data))
+                elif problem == "missing-sarif":
+                    (platforms / "arm64/fail2ban-dockerized-arm64.sarif").unlink()
+                else:
+                    self.bad_registry = True
+                self.commands.clear()
+                with patch.dict(os.environ, GITHUB_RUN_ID="123"):
+                    with self.assertRaises((ValueError, FileNotFoundError)):
+                        publish_staged(
+                            self.entry, self.reports / "combined", platforms, self.execute
+                        )
+                self.assertFalse(
+                    any(
+                        "ghcr.io/example/fail2ban-dockerized:latest" in cmd for cmd in self.commands
+                    )
+                )
+                self.assertFalse((self.reports / "combined/published.json").exists())
+
+    def test_staging_names_separate_versions_and_attempts(self):
+        with patch.dict(os.environ, GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2"):
+            self.assertNotEqual(
+                staging_name(self.entry), staging_name(dict(self.entry, ref="v1.0.1"))
+            )
+            self.assertIn("123-2", staging_name(self.entry))
 
     def test_containerd_manifest_ids_are_not_mistaken_for_config_ids(self):
         self.digests = dict(self.ids)
